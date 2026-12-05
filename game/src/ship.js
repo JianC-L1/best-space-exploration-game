@@ -1,105 +1,162 @@
-// The salvage skiff: Newtonian flight with visible thrust and drift.
-// Fuel is the run's real budget — thrust burns it, and only the depot (or a
-// volatile site) puts it back.
+// ship.js — the salvage tug: Newtonian flight, hull, fuel and drawing.
+// Thrust adds velocity; there is no drag, so every burn is a commitment.
 
-export const SHIP = {
-  thrustAccel: 210, // units per second^2 at full thrust
-  turnRate: 3.4, // radians per second
-  brakeAccel: 150, // retro-thrust deceleration
-  maxSpeed: 300, // units per second
-  damping: 0.12, // per second, a whisper of drag so the ship settles
-  fuelBurn: 0.8, // fuel per second of full thrust: a full tank is 125 seconds
-  // of thrusting, so a far round trip costs ~13 fuel and the depot (or a
-  // volatile site) is a real part of the route, not an afterthought.
-  scanCost: 2, // fuel per scan ping
-  cargoBase: 60, // cargo units
-  hullBase: 100,
-  fuelBase: 100,
-};
+export const SHIP_RADIUS = 16;
+export const THRUST_ACCEL = 150;
+export const TURN_RATE = 3.4;
+export const BRAKE_ACCEL = 110;
+export const FUEL_BURN_PER_SEC = 1.7;
+export const FUEL_MAX = 100;
+export const HULL_MAX = 100;
 
-/** A fresh ship, parked at the depot with a full tank. */
 export function createShip(x, y) {
   return {
-    x,
-    y,
-    vx: 0,
-    vy: 0,
-    angle: -Math.PI / 2, // nose up
-    fuel: SHIP.fuelBase,
-    maxFuel: SHIP.fuelBase,
-    hull: SHIP.hullBase,
-    maxHull: SHIP.hullBase,
-    cargo: {}, // resource -> units aboard
-    cargoMax: SHIP.cargoBase,
+    x, y,
+    vx: 0, vy: 0,
+    angle: -Math.PI / 2,
+    hull: HULL_MAX,
+    fuel: FUEL_MAX,
     thrusting: false,
     braking: false,
-    fuelEfficiency: 1, // relic upgrade lowers this
-    upgrades: [],
+    alive: true,
   };
 }
 
-/** Units of cargo aboard right now. */
-export function cargoUsed(ship) {
-  return Object.values(ship.cargo).reduce((sum, n) => sum + n, 0);
-}
-
-/** Free cargo space left. */
-export function cargoFree(ship) {
-  return ship.cargoMax - cargoUsed(ship);
-}
-
-/** Credit value of the cargo aboard (for the HUD). */
-export function cargoValue(ship, valueOf) {
-  return Object.entries(ship.cargo).reduce(
-    (sum, [res, n]) => sum + n * valueOf(res),
-    0,
-  );
-}
-
-/**
- * One physics step. `ctl` is { thrust, left, right, brake } booleans.
- * Returns nothing; mutates the ship.
- */
-export function updateShip(ship, ctl, dt) {
-  // Turning is free; thrust costs fuel.
-  if (ctl.left) ship.angle -= SHIP.turnRate * dt;
-  if (ctl.right) ship.angle += SHIP.turnRate * dt;
-
+export function resetShip(ship, x, y) {
+  ship.x = x;
+  ship.y = y;
+  ship.vx = 0;
+  ship.vy = 0;
+  ship.angle = -Math.PI / 2;
+  ship.hull = HULL_MAX;
+  ship.fuel = FUEL_MAX;
   ship.thrusting = false;
   ship.braking = false;
-  if (ctl.thrust && ship.fuel > 0) {
-    const burn = SHIP.fuelBurn * ship.fuelEfficiency * dt;
-    ship.fuel = Math.max(0, ship.fuel - burn);
-    const a = SHIP.thrustAccel;
-    ship.vx += Math.cos(ship.angle) * a * dt;
-    ship.vy += Math.sin(ship.angle) * a * dt;
+  ship.alive = true;
+}
+
+// One physics step. Input is {left, right, thrust, brake}.
+export function updateShip(ship, input, dt) {
+  if (!ship.alive) return { burnedFuel: 0 };
+  if (input.left) ship.angle -= TURN_RATE * dt;
+  if (input.right) ship.angle += TURN_RATE * dt;
+
+  let burnedFuel = 0;
+  ship.thrusting = false;
+  ship.braking = false;
+
+  if (input.thrust && ship.fuel > 0) {
+    ship.vx += Math.cos(ship.angle) * THRUST_ACCEL * dt;
+    ship.vy += Math.sin(ship.angle) * THRUST_ACCEL * dt;
+    ship.fuel = Math.max(0, ship.fuel - FUEL_BURN_PER_SEC * dt);
+    burnedFuel = FUEL_BURN_PER_SEC * dt;
     ship.thrusting = true;
   }
-  if (ctl.brake) {
-    // Retro-thrust: push against the velocity vector.
+  if (input.brake) {
+    // Retro burn: push against the current velocity, never past zero.
     const speed = Math.hypot(ship.vx, ship.vy);
     if (speed > 1) {
-      const k = Math.min(1, (SHIP.brakeAccel * dt) / speed);
-      ship.vx -= ship.vx * k;
-      ship.vy -= ship.vy * k;
+      const nx = ship.vx / speed;
+      const ny = ship.vy / speed;
+      const cut = Math.min(speed, BRAKE_ACCEL * dt);
+      ship.vx -= nx * cut;
+      ship.vy -= ny * cut;
       ship.braking = true;
     }
   }
 
-  // A whisper of drag, then a speed cap, then integrate.
-  const damp = Math.max(0, 1 - SHIP.damping * dt);
-  ship.vx *= damp;
-  ship.vy *= damp;
-  const speed = Math.hypot(ship.vx, ship.vy);
-  if (speed > SHIP.maxSpeed) {
-    ship.vx = (ship.vx / speed) * SHIP.maxSpeed;
-    ship.vy = (ship.vy / speed) * SHIP.maxSpeed;
-  }
   ship.x += ship.vx * dt;
   ship.y += ship.vy * dt;
+  return { burnedFuel };
 }
 
-/** Current speed, for the HUD and for survey/collision rules. */
 export function shipSpeed(ship) {
   return Math.hypot(ship.vx, ship.vy);
+}
+
+// Soft world edge: bounce the tug back in instead of letting it drift away.
+export function keepShipInWorld(ship, width, height) {
+  const margin = 40;
+  if (ship.x < margin) { ship.x = margin; ship.vx = Math.abs(ship.vx) * 0.6; }
+  if (ship.x > width - margin) { ship.x = width - margin; ship.vx = -Math.abs(ship.vx) * 0.6; }
+  if (ship.y < margin) { ship.y = margin; ship.vy = Math.abs(ship.vy) * 0.6; }
+  if (ship.y > height - margin) { ship.y = height - margin; ship.vy = -Math.abs(ship.vy) * 0.6; }
+}
+
+// Damage from a hard impact. Returns the damage dealt.
+export function damageShip(ship, amount) {
+  ship.hull = Math.max(0, ship.hull - amount);
+  if (ship.hull <= 0) ship.alive = false;
+  return amount;
+}
+
+export function repairShip(ship, amount) {
+  ship.hull = Math.min(HULL_MAX, ship.hull + amount);
+}
+
+// Draw the tug: a chunky salvage hull with a gold nose stripe and a
+// cyan cockpit, plus an engine flame while thrusting.
+export function drawShip(ctx, ship, time) {
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.rotate(ship.angle);
+
+  if (ship.thrusting) {
+    const flicker = 14 + Math.sin(time * 40) * 5 + Math.random() * 4;
+    ctx.beginPath();
+    ctx.moveTo(-13, -6);
+    ctx.lineTo(-13 - flicker, 0);
+    ctx.lineTo(-13, 6);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(255, 170, 60, 0.9)";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-13, -3.5);
+    ctx.lineTo(-13 - flicker * 0.55, 0);
+    ctx.lineTo(-13, 3.5);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(255, 240, 170, 0.95)";
+    ctx.fill();
+  }
+
+  // Hull body.
+  ctx.beginPath();
+  ctx.moveTo(20, 0);
+  ctx.lineTo(-8, -11);
+  ctx.lineTo(-14, -6);
+  ctx.lineTo(-14, 6);
+  ctx.lineTo(-8, 11);
+  ctx.closePath();
+  ctx.fillStyle = "#c8d3e6";
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "#5f718f";
+  ctx.stroke();
+
+  // Gold nose stripe and cargo claw.
+  ctx.beginPath();
+  ctx.moveTo(20, 0);
+  ctx.lineTo(8, -4);
+  ctx.lineTo(8, 4);
+  ctx.closePath();
+  ctx.fillStyle = "#ffc857";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-14, -6);
+  ctx.lineTo(-19, -9);
+  ctx.lineTo(-19, -3);
+  ctx.closePath();
+  ctx.moveTo(-14, 6);
+  ctx.lineTo(-19, 9);
+  ctx.lineTo(-19, 3);
+  ctx.closePath();
+  ctx.fillStyle = "#8fa3c7";
+  ctx.fill();
+
+  // Cockpit.
+  ctx.beginPath();
+  ctx.arc(4, 0, 4.2, 0, Math.PI * 2);
+  ctx.fillStyle = "#5fd6ff";
+  ctx.fill();
+  ctx.restore();
 }

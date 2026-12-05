@@ -1,73 +1,79 @@
-// Tiny synthesized sound effects for STARFALL SALVAGE.
-// Everything is an oscillator through WebAudio: no audio files, no network.
-// The context is created on the first user gesture (browsers require that),
-// and every call is a no-op when audio is unavailable or muted.
+// audio.js — tiny synthesized sound effects through WebAudio.
+// No audio files: every blip is an oscillator, so the game stays offline.
 
 export function createAudio() {
-  const audio = {
+  return {
     ctx: null,
     muted: false,
-    /** Create the context (call from a user gesture). Safe to call twice. */
-    unlock() {
-      if (audio.ctx) {
-        if (audio.ctx.state === 'suspended') audio.ctx.resume().catch(() => {});
-        return;
-      }
-      try {
-        const Ctor = window.AudioContext || window.webkitAudioContext;
-        if (!Ctor) return;
-        audio.ctx = new Ctor();
-      } catch {
-        audio.ctx = null;
-      }
-    },
-    toggle() {
-      audio.muted = !audio.muted;
-      return audio.muted;
-    },
+    mineTick: 0,
   };
+}
 
-  /** One oscillator blip: frequency slides from `from` to `to` over `dur`. */
-  function blip(from, to, dur, type, gain) {
-    if (!audio.ctx || audio.muted) return;
-    try {
-      const t = audio.ctx.currentTime;
-      const osc = audio.ctx.createOscillator();
-      const g = audio.ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(from, t);
-      osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), t + dur);
-      g.gain.setValueAtTime(gain, t);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      osc.connect(g);
-      g.connect(audio.ctx.destination);
-      osc.start(t);
-      osc.stop(t + dur + 0.02);
-    } catch {
-      // Sound is garnish; a failure must never break the game.
-    }
+function ensureContext(audio) {
+  if (audio.ctx) {
+    if (audio.ctx.state === "suspended") audio.ctx.resume();
+    return audio.ctx;
   }
+  const Ctor = window.AudioContext || window.webkitAudioContext;
+  if (!Ctor) return null;
+  audio.ctx = new Ctor();
+  return audio.ctx;
+}
 
-  return {
-    ...audio,
-    scan() {
-      blip(880, 220, 0.5, 'sine', 0.12);
-    },
-    survey() {
-      blip(520, 780, 0.18, 'triangle', 0.14);
-      setTimeout(() => blip(780, 1040, 0.22, 'triangle', 0.12), 140);
-    },
-    discovery() {
-      [660, 880, 1320].forEach((f, i) => setTimeout(() => blip(f, f, 0.3, 'sine', 0.12), i * 110));
-    },
-    dock() {
-      blip(180, 90, 0.25, 'sine', 0.16);
-    },
-    warning() {
-      blip(220, 160, 0.3, 'sawtooth', 0.08);
-    },
-    win() {
-      [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, f, 0.35, 'triangle', 0.12), i * 130));
-    },
-  };
+function blip(audio, freq, duration, type, gainValue, slideTo) {
+  if (audio.muted) return;
+  const ctx = ensureContext(audio);
+  if (!ctx) return;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, ctx.currentTime);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, ctx.currentTime + duration);
+  gain.gain.setValueAtTime(gainValue, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + duration);
+}
+
+export function playMineTick(audio) {
+  // Throttle the mining tick so the beam hums instead of screeching.
+  const now = performance.now();
+  if (now - audio.mineTick < 140) return;
+  audio.mineTick = now;
+  blip(audio, 210 + Math.random() * 60, 0.09, "square", 0.045, 140);
+}
+
+export function playSell(audio) {
+  blip(audio, 660, 0.12, "sine", 0.09, 880);
+  setTimeout(() => blip(audio, 990, 0.16, "sine", 0.08, 1320), 90);
+}
+
+export function playSalvage(audio) {
+  blip(audio, 520, 0.1, "triangle", 0.09, 780);
+  setTimeout(() => blip(audio, 780, 0.14, "triangle", 0.09, 1170), 110);
+}
+
+export function playCrash(audio) {
+  blip(audio, 140, 0.28, "sawtooth", 0.12, 55);
+}
+
+export function playDock(audio) {
+  blip(audio, 440, 0.1, "sine", 0.07, 550);
+}
+
+export function playWin(audio) {
+  [523, 659, 784, 1047].forEach((f, i) =>
+    setTimeout(() => blip(audio, f, 0.22, "triangle", 0.1), i * 130));
+}
+
+export function playLose(audio) {
+  [392, 330, 262].forEach((f, i) =>
+    setTimeout(() => blip(audio, f, 0.3, "sawtooth", 0.07), i * 170));
+}
+
+export function toggleMute(audio) {
+  audio.muted = !audio.muted;
+  return audio.muted;
 }
