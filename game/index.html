@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starfall Salvage — a deep-space prospecting run</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="game-canvas" tabindex="0"></canvas>
+
+  <!-- Top bar: the run's numbers at a glance. -->
+  <div id="hud-top">
+    <div class="hud-group">
+      <span class="hud-label">CREDITS</span>
+      <span class="hud-value" id="hud-credits">0 cr</span>
+    </div>
+    <div class="hud-group">
+      <span class="hud-label">CARGO</span>
+      <span class="hud-value" id="hud-cargo">0 / 60</span>
+      <span class="hud-sub" id="hud-cargo-value">worth 0 cr</span>
+    </div>
+    <div class="hud-group bar-group">
+      <span class="hud-label">FUEL <span class="hud-value" id="hud-fuel">100</span></span>
+      <div class="bar"><div class="bar-fill fuel" id="fuel-bar"></div></div>
+    </div>
+    <div class="hud-group bar-group">
+      <span class="hud-label">HULL <span class="hud-value" id="hud-hull">100</span></span>
+      <div class="bar"><div class="bar-fill hull" id="hull-bar"></div></div>
+    </div>
+    <div class="hud-group">
+      <span class="hud-label">SHIFT</span>
+      <span class="hud-value" id="hud-timer">06:00</span>
+    </div>
+    <div class="hud-group bar-group">
+      <span class="hud-label">CONTRACT <span class="hud-value" id="hud-contract">0 / 500 cr</span></span>
+      <div class="bar"><div class="bar-fill contract" id="contract-bar"></div></div>
+    </div>
+  </div>
+
+  <!-- Right: navigation target, what is left out there, and the log. -->
+  <div id="hud-log">
+    <div class="log-head">TARGET · <span id="hud-target">—</span></div>
+    <div class="log-head dim" id="hud-remaining"></div>
+    <div class="log-title">SHIP'S LOG</div>
+    <div id="log-list"></div>
+  </div>
+
+  <!-- Bottom left: the system map. -->
+  <div id="minimap-wrap">
+    <div class="mini-label">KESTREL REACH</div>
+    <canvas id="minimap" width="190" height="190"></canvas>
+  </div>
+
+  <!-- Bottom centre: what to do next. -->
+  <div id="hint"></div>
+
+  <!-- Title / pause / end screens. -->
+  <div id="overlay" class="hidden"></div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
